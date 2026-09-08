@@ -1,0 +1,122 @@
+package org.tirasweel.kintrelogger.ui.daily
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.tirasweel.kintrelogger.data.entity.ExerciseEntity
+import org.tirasweel.kintrelogger.data.entity.WorkoutSetEntity
+import org.tirasweel.kintrelogger.data.relation.WorkoutSessionWithDetails
+import org.tirasweel.kintrelogger.data.repository.ExerciseRepository
+import org.tirasweel.kintrelogger.data.repository.WorkoutRepository
+import org.tirasweel.kintrelogger.ui.components.toIsoString
+import java.time.LocalDate
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DailyWorkoutViewModel(
+    private val workoutRepository: WorkoutRepository,
+    private val exerciseRepository: ExerciseRepository
+) : ViewModel() {
+
+    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    val currentSessionWithDetails: StateFlow<WorkoutSessionWithDetails?> = _selectedDate
+        .flatMapLatest { date ->
+            workoutRepository.getWorkoutSessionWithDetails(date.toIsoString())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
+    val allExercises: StateFlow<List<ExerciseEntity>> = exerciseRepository
+        .getAllExercises()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    fun changeDate(date: LocalDate) {
+        _selectedDate.value = date
+    }
+
+    fun goToPreviousDay() {
+        _selectedDate.value = _selectedDate.value.minusDays(1)
+    }
+
+    fun goToNextDay() {
+        _selectedDate.value = _selectedDate.value.plusDays(1)
+    }
+
+    fun goToToday() {
+        _selectedDate.value = LocalDate.now()
+    }
+
+    fun addExerciseToDaily(exerciseId: Long) {
+        viewModelScope.launch {
+            val dateStr = _selectedDate.value.toIsoString()
+            workoutRepository.addExerciseToSession(dateStr, exerciseId)
+        }
+    }
+
+    fun removeExerciseFromDaily(workoutExerciseId: Long) {
+        viewModelScope.launch {
+            workoutRepository.removeExerciseFromSession(workoutExerciseId)
+        }
+    }
+
+    fun addSet(workoutExerciseId: Long, weightKg: Double, reps: Int, memo: String = "") {
+        addSets(workoutExerciseId, weightKg, reps, setCount = 1, memo)
+    }
+
+    fun addSets(workoutExerciseId: Long, weightKg: Double, reps: Int, setCount: Int = 1, memo: String = "") {
+        viewModelScope.launch {
+            workoutRepository.addSetsToExercise(workoutExerciseId, weightKg, reps, setCount, memo)
+        }
+    }
+
+    fun updateSet(set: WorkoutSetEntity) {
+        viewModelScope.launch {
+            workoutRepository.updateSet(set)
+        }
+    }
+
+    fun removeSet(setId: Long) {
+        viewModelScope.launch {
+            workoutRepository.removeSet(setId)
+        }
+    }
+
+    fun updateSessionMemo(memo: String) {
+        viewModelScope.launch {
+            val dateStr = _selectedDate.value.toIsoString()
+            workoutRepository.updateSessionMemo(dateStr, memo)
+        }
+    }
+
+    suspend fun getLastRecordedSetForExercise(exerciseId: Long): WorkoutSetEntity? {
+        return workoutRepository.getLastRecordedSetForExercise(exerciseId)
+    }
+
+    companion object {
+        fun provideFactory(
+            workoutRepository: WorkoutRepository,
+            exerciseRepository: ExerciseRepository
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return DailyWorkoutViewModel(workoutRepository, exerciseRepository) as T
+            }
+        }
+    }
+}

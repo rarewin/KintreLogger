@@ -20,6 +20,10 @@ interface WorkoutDao {
     @Query("SELECT * FROM workout_sessions WHERE date = :date LIMIT 1")
     fun getSessionWithDetailsByDate(date: String): Flow<WorkoutSessionWithDetails?>
 
+    @Transaction
+    @Query("SELECT * FROM workout_sessions ORDER BY date ASC")
+    suspend fun getAllSessionsWithDetails(): List<WorkoutSessionWithDetails>
+
     @Query("SELECT * FROM workout_sessions WHERE date = :date LIMIT 1")
     suspend fun getSessionByDate(date: String): WorkoutSessionEntity?
 

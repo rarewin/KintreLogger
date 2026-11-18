@@ -11,22 +11,32 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.tirasweel.kintrelogger.data.backup.DataBackupManager
 import org.tirasweel.kintrelogger.data.entity.ExerciseEntity
 import org.tirasweel.kintrelogger.data.entity.WorkoutSetEntity
 import org.tirasweel.kintrelogger.data.relation.WorkoutSessionWithDetails
 import org.tirasweel.kintrelogger.data.repository.ExerciseRepository
 import org.tirasweel.kintrelogger.data.repository.WorkoutRepository
 import org.tirasweel.kintrelogger.ui.components.toIsoString
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DailyWorkoutViewModel(
     private val workoutRepository: WorkoutRepository,
-    private val exerciseRepository: ExerciseRepository
+    private val exerciseRepository: ExerciseRepository,
+    private val dataBackupManager: DataBackupManager
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    private val _backupEvent = MutableStateFlow<String?>(null)
+    val backupEvent: StateFlow<String?> = _backupEvent.asStateFlow()
+
+    private val _isBackupProcessing = MutableStateFlow(false)
+    val isBackupProcessing: StateFlow<Boolean> = _isBackupProcessing.asStateFlow()
 
     val currentSessionWithDetails: StateFlow<WorkoutSessionWithDetails?> = _selectedDate
         .flatMapLatest { date ->
@@ -104,6 +114,36 @@ class DailyWorkoutViewModel(
         }
     }
 
+    fun exportData(outputStream: OutputStream) {
+        viewModelScope.launch {
+            _isBackupProcessing.value = true
+            val result = dataBackupManager.exportData(outputStream)
+            _isBackupProcessing.value = false
+            if (result.isSuccess) {
+                _backupEvent.value = "データをエクスポートしました"
+            } else {
+                _backupEvent.value = "エクスポートに失敗しました: ${result.exceptionOrNull()?.localizedMessage}"
+            }
+        }
+    }
+
+    fun importData(inputStream: InputStream) {
+        viewModelScope.launch {
+            _isBackupProcessing.value = true
+            val result = dataBackupManager.importData(inputStream)
+            _isBackupProcessing.value = false
+            result.onSuccess { summary ->
+                _backupEvent.value = "インポート完了: ${summary.importedSessionsCount}件の記録（新規種目 ${summary.newExercisesCount}件）"
+            }.onFailure { e ->
+                _backupEvent.value = "インポートに失敗しました: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun clearBackupEvent() {
+        _backupEvent.value = null
+    }
+
     suspend fun getLastRecordedSetForExercise(exerciseId: Long): WorkoutSetEntity? {
         return workoutRepository.getLastRecordedSetForExercise(exerciseId)
     }
@@ -111,11 +151,12 @@ class DailyWorkoutViewModel(
     companion object {
         fun provideFactory(
             workoutRepository: WorkoutRepository,
-            exerciseRepository: ExerciseRepository
+            exerciseRepository: ExerciseRepository,
+            dataBackupManager: DataBackupManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return DailyWorkoutViewModel(workoutRepository, exerciseRepository) as T
+                return DailyWorkoutViewModel(workoutRepository, exerciseRepository, dataBackupManager) as T
             }
         }
     }

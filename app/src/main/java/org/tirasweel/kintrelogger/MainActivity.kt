@@ -21,7 +21,8 @@ class MainActivity : ComponentActivity() {
     private val dailyWorkoutViewModel: DailyWorkoutViewModel by viewModels {
         DailyWorkoutViewModel.provideFactory(
             workoutRepository = app.workoutRepository,
-            exerciseRepository = app.exerciseRepository
+            exerciseRepository = app.exerciseRepository,
+            dataBackupManager = app.dataBackupManager
         )
     }
 

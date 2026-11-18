@@ -16,6 +16,9 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercises ORDER BY body_part ASC, name ASC")
     fun getAllExercises(): Flow<List<ExerciseEntity>>
 
+    @Query("SELECT * FROM exercises ORDER BY body_part ASC, name ASC")
+    suspend fun getAllExercisesList(): List<ExerciseEntity>
+
     @Query("SELECT * FROM exercises WHERE body_part = :bodyPart ORDER BY name ASC")
     fun getExercisesByBodyPart(bodyPart: BodyPart): Flow<List<ExerciseEntity>>
 

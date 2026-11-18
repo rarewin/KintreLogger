@@ -1,5 +1,9 @@
 package org.tirasweel.kintrelogger.ui.daily
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,11 +31,17 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
@@ -42,11 +52,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -74,14 +88,50 @@ fun DailyWorkoutScreen(
     viewModel: DailyWorkoutViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val selectedDate by viewModel.selectedDate.collectAsState()
     val sessionWithDetails by viewModel.currentSessionWithDetails.collectAsState()
     val allExercises by viewModel.allExercises.collectAsState()
+    val backupEvent by viewModel.backupEvent.collectAsState()
+    val isBackupProcessing by viewModel.isBackupProcessing.collectAsState()
 
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showSelectExerciseDialog by remember { mutableStateOf(false) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
+
+    // Import confirmation dialog state
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var showImportConfirmDialog by remember { mutableStateOf(false) }
+
+    // Storage Access Framework Launchers
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                viewModel.exportData(outputStream)
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pendingImportUri = uri
+            showImportConfirmDialog = true
+        }
+    }
+
+    LaunchedEffect(backupEvent) {
+        backupEvent?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearBackupEvent()
+        }
+    }
 
     // Set dialog state
     var setDialogTargetExercise by remember { mutableStateOf<WorkoutExerciseWithDetails?>(null) }
@@ -111,14 +161,59 @@ fun DailyWorkoutScreen(
                     if (!isToday) {
                         FilledTonalButton(
                             onClick = { viewModel.goToToday() },
-                            modifier = Modifier.padding(end = 8.dp)
+                            modifier = Modifier.padding(end = 4.dp)
                         ) {
                             Text("今日")
+                        }
+                    }
+
+                    Box {
+                        IconButton(onClick = { showOptionsMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "メニュー"
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("データのエクスポート") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    val defaultFileName = "kintre_backup_${LocalDate.now()}.json"
+                                    exportLauncher.launch(defaultFileName)
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.FileDownload,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("データのインポート") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    importLauncher.launch(
+                                        arrayOf("application/json", "application/octet-stream", "*/*")
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.FileUpload,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
                         }
                     }
                 }
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showSelectExerciseDialog = true },
@@ -411,6 +506,61 @@ fun DailyWorkoutScreen(
                     Text("キャンセル")
                 }
             }
+        )
+    }
+
+    if (showImportConfirmDialog && pendingImportUri != null) {
+        val uri = pendingImportUri!!
+        AlertDialog(
+            onDismissRequest = {
+                showImportConfirmDialog = false
+                pendingImportUri = null
+            },
+            title = { Text("データのインポート確認") },
+            text = {
+                Text("選択したファイルからデータを取り込みます。\n\n・未登録の種目は自動で新規登録されます。\n・同一日付の記録が存在する場合は、バックアップ側の内容で上書き更新されます。\n\nインポートを実行しますか？")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showImportConfirmDialog = false
+                        pendingImportUri = null
+                        context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                            viewModel.importData(inputStream)
+                        }
+                    }
+                ) {
+                    Text("インポート実行")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showImportConfirmDialog = false
+                        pendingImportUri = null
+                    }
+                ) {
+                    Text("キャンセル")
+                }
+            }
+        )
+    }
+
+    if (isBackupProcessing) {
+        AlertDialog(
+            onDismissRequest = { /* 処理中はキャンセル不可 */ },
+            title = { Text("処理中...") },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                    Text("データを処理しています。しばらくお待ちください。")
+                }
+            },
+            confirmButton = {}
         )
     }
 }

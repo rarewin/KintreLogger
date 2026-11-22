@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -390,8 +392,8 @@ fun DailyWorkoutScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(
                         items = exercises,
@@ -561,6 +563,39 @@ fun DailyWorkoutScreen(
     }
 }
 
+data class GroupedWorkoutSet(
+    val weightKg: Double,
+    val reps: Int,
+    val memo: String,
+    val sets: List<WorkoutSetEntity>
+) {
+    val count: Int get() = sets.size
+}
+
+fun List<WorkoutSetEntity>.groupConsecutiveSets(): List<GroupedWorkoutSet> {
+    if (isEmpty()) return emptyList()
+    val groups = mutableListOf<GroupedWorkoutSet>()
+    var currentGroupSets = mutableListOf<WorkoutSetEntity>()
+
+    for (set in this) {
+        val firstInGroup = currentGroupSets.firstOrNull()
+        if (firstInGroup == null) {
+            currentGroupSets.add(set)
+        } else if (firstInGroup.weightKg == set.weightKg && firstInGroup.reps == set.reps && firstInGroup.memo == set.memo) {
+            currentGroupSets.add(set)
+        } else {
+            val first = currentGroupSets.first()
+            groups.add(GroupedWorkoutSet(first.weightKg, first.reps, first.memo, currentGroupSets.toList()))
+            currentGroupSets = mutableListOf(set)
+        }
+    }
+    if (currentGroupSets.isNotEmpty()) {
+        val first = currentGroupSets.first()
+        groups.add(GroupedWorkoutSet(first.weightKg, first.reps, first.memo, currentGroupSets.toList()))
+    }
+    return groups
+}
+
 @Composable
 fun DailyExerciseCard(
     item: WorkoutExerciseWithDetails,
@@ -572,18 +607,18 @@ fun DailyExerciseCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(12.dp)
         ) {
-            // Header: Exercise name, BodyPart badge, volume, and delete
+            // Header: Exercise name, BodyPart badge, and action icons (Add set, Delete exercise)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -591,7 +626,8 @@ fun DailyExerciseCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     BodyPartBadge(bodyPart = item.exercise.bodyPart)
                     Text(
@@ -600,33 +636,51 @@ fun DailyExerciseCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                IconButton(
-                    onClick = onDeleteExerciseClick,
-                    modifier = Modifier.size(28.dp)
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "種目を削除",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    IconButton(
+                        onClick = onAddSetClick,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "セットを追加",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDeleteExerciseClick,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "種目を削除",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
             if (item.sets.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "合計: ${item.sets.size}セット (${item.totalReps}回)",
+                        text = "${item.sets.size}セット (${item.totalReps}回)",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (item.totalVolume > 0.0) {
                         Text(
-                            text = "最高: ${if (item.maxWeight % 1.0 == 0.0) item.maxWeight.toInt() else item.maxWeight}kg / ボリューム: ${item.totalVolume.toInt()}kg",
+                            text = "最高: ${if (item.maxWeight % 1.0 == 0.0) item.maxWeight.toInt() else item.maxWeight}kg / 総計: ${item.totalVolume.toInt()}kg",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -634,43 +688,154 @@ fun DailyExerciseCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Sets list
-            if (item.sortedSets.isEmpty()) {
+            // Sets list (Grouped)
+            val groupedSets = item.sortedSets.groupConsecutiveSets()
+            if (groupedSets.isEmpty()) {
                 Text(
                     text = "まだセットが記録されていません",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
             } else {
-                item.sortedSets.forEach { set ->
-                    SetRow(
-                        set = set,
-                        onEdit = { onEditSetClick(set) },
-                        onDelete = { onDeleteSetClick(set.id) }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    groupedSets.forEach { group ->
+                        GroupedSetItem(
+                            group = group,
+                            onEditSet = onEditSetClick,
+                            onDeleteSet = onDeleteSetClick
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupedSetItem(
+    group: GroupedWorkoutSet,
+    onEditSet: (WorkoutSetEntity) -> Unit,
+    onDeleteSet: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+    val weightDisplay = if (group.weightKg % 1.0 == 0.0) "${group.weightKg.toInt()}" else "${group.weightKg}"
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+    ) {
+        // Summary row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    if (group.count == 1) {
+                        onEditSet(group.sets.first())
+                    } else {
+                        isExpanded = !isExpanded
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "$weightDisplay kg  ×  ${group.reps} 回",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                if (group.memo.isNotBlank()) {
+                    Text(
+                        text = "(${group.memo})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Add Set Button
-            OutlinedButton(
-                onClick = onAddSetClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                // Set count badge
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (group.count > 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = if (group.count > 1) "${group.count}セット" else "1セット",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (group.count > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+
+                if (group.count > 1) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "内訳を閉じる" else "内訳を展開",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    // Single set edit/delete icons
+                    IconButton(
+                        onClick = { onEditSet(group.sets.first()) },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "セット編集",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onDeleteSet(group.sets.first().id) },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "セット削除",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Expanded individual sets (when group.count > 1)
+        AnimatedVisibility(visible = isExpanded && group.count > 1) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 8.dp, bottom = 6.dp)
+            ) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("セットを追加")
+                group.sets.forEach { set ->
+                    SetRow(
+                        set = set,
+                        onEdit = { onEditSet(set) },
+                        onDelete = { onDeleteSet(set.id) }
+                    )
+                }
             }
         }
     }
@@ -687,25 +852,25 @@ fun SetRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onEdit() }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Set number badge
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "${set.setNumber}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -715,8 +880,8 @@ fun SetRow(
             val weightDisplay = if (set.weightKg % 1.0 == 0.0) "${set.weightKg.toInt()}" else "${set.weightKg}"
             Text(
                 text = "$weightDisplay kg  ×  ${set.reps} 回",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
             )
 
             if (set.memo.isNotBlank()) {
@@ -733,24 +898,24 @@ fun SetRow(
         ) {
             IconButton(
                 onClick = onEdit,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "セット編集",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(26.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "セット削除",
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

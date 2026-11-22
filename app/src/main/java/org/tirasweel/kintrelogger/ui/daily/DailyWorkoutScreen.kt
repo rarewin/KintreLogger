@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -145,6 +146,7 @@ fun DailyWorkoutScreen(
     // Session memo state
     var isEditingMemo by remember { mutableStateOf(false) }
     var memoDraft by remember { mutableStateOf("") }
+    var showDaySummary by remember { mutableStateOf(false) }
 
     val isToday = selectedDate == LocalDate.now()
 
@@ -233,30 +235,38 @@ fun DailyWorkoutScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Date Navigation Header
+            // Compact Date Navigation Header
+            val exercises = sessionWithDetails?.sortedExercises ?: emptyList()
+            val totalVolume = sessionWithDetails?.totalVolume ?: 0.0
+            val totalSets = sessionWithDetails?.totalSetsCount ?: 0
+
             Surface(
-                tonalElevation = 2.dp,
+                tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(onClick = { viewModel.goToPreviousDay() }) {
+                    IconButton(
+                        onClick = { viewModel.goToPreviousDay() },
+                        modifier = Modifier.size(32.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "前日へ"
+                            contentDescription = "前日へ",
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .clickable { showDatePicker = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -264,92 +274,125 @@ fun DailyWorkoutScreen(
                             imageVector = Icons.Default.CalendarMonth,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = selectedDate.toJapaneseDisplayString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        if (exercises.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "${exercises.size}種目",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
 
-                    IconButton(onClick = { viewModel.goToNextDay() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "翌日へ"
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                memoDraft = sessionWithDetails?.session?.memo ?: ""
+                                showDaySummary = !showDaySummary
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "本日のサマリー・日報メモ",
+                                tint = if (showDaySummary || sessionWithDetails?.session?.memo?.isNotBlank() == true) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { viewModel.goToNextDay() },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "翌日へ",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Summary Bar & Memo
-            val exercises = sessionWithDetails?.sortedExercises ?: emptyList()
-            val totalVolume = sessionWithDetails?.totalVolume ?: 0.0
-            val totalSets = sessionWithDetails?.totalSetsCount ?: 0
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(
-                        text = "種目数: ${exercises.size}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "総セット: $totalSets",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (totalVolume > 0.0) {
-                        Text(
-                            text = "総負荷: ${totalVolume.toInt()} kg",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = {
-                        memoDraft = sessionWithDetails?.session?.memo ?: ""
-                        isEditingMemo = !isEditingMemo
-                    }
-                ) {
-                    Text(if (isEditingMemo) "メモ閉じる" else "日報メモ")
-                }
-            }
-
-            AnimatedVisibility(visible = isEditingMemo) {
-                Column(
+            // Collapsible Summary Panel & Memo (展開時のみ表示)
+            AnimatedVisibility(visible = showDaySummary) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    OutlinedTextField(
-                        value = memoDraft,
-                        onValueChange = { memoDraft = it },
-                        label = { Text("本日のメモ（体調・体重など）") },
-                        placeholder = { Text("例: 体重68.5kg、ベンチの調子が良かった") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        TextButton(
-                            onClick = {
-                                viewModel.updateSessionMemo(memoDraft)
-                                isEditingMemo = false
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("メモ保存")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = "種目数: ${exercises.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "総セット: $totalSets",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (totalVolume > 0.0) {
+                                    Text(
+                                        text = "総負荷: ${totalVolume.toInt()} kg",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = memoDraft,
+                            onValueChange = { memoDraft = it },
+                            label = { Text("本日のメモ（体調・体重など）") },
+                            placeholder = { Text("例: 体重68.5kg、ベンチの調子が良かった") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.updateSessionMemo(memoDraft)
+                                    showDaySummary = false
+                                }
+                            ) {
+                                Text("メモを保存して閉じる")
+                            }
                         }
                     }
                 }

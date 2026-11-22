@@ -111,9 +111,7 @@ fun DailyWorkoutScreen(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri != null) {
-            context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                viewModel.exportData(outputStream)
-            }
+            viewModel.exportData(context.contentResolver, uri)
         }
     }
 
@@ -525,9 +523,7 @@ fun DailyWorkoutScreen(
                     onClick = {
                         showImportConfirmDialog = false
                         pendingImportUri = null
-                        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                            viewModel.importData(inputStream)
-                        }
+                        viewModel.importData(context.contentResolver, uri)
                     }
                 ) {
                     Text("インポート実行")

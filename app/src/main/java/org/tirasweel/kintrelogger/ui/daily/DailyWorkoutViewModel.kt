@@ -1,5 +1,7 @@
 package org.tirasweel.kintrelogger.ui.daily
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,8 +20,7 @@ import org.tirasweel.kintrelogger.data.relation.WorkoutSessionWithDetails
 import org.tirasweel.kintrelogger.data.repository.ExerciseRepository
 import org.tirasweel.kintrelogger.data.repository.WorkoutRepository
 import org.tirasweel.kintrelogger.ui.components.toIsoString
-import java.io.InputStream
-import java.io.OutputStream
+import java.io.IOException
 import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -114,10 +115,14 @@ class DailyWorkoutViewModel(
         }
     }
 
-    fun exportData(outputStream: OutputStream) {
+    fun exportData(contentResolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
             _isBackupProcessing.value = true
-            val result = dataBackupManager.exportData(outputStream)
+            val result = runCatching {
+                contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    dataBackupManager.exportData(outputStream).getOrThrow()
+                } ?: throw IOException("保存先のファイルを開けませんでした")
+            }
             _isBackupProcessing.value = false
             if (result.isSuccess) {
                 _backupEvent.value = "データをエクスポートしました"
@@ -127,10 +132,14 @@ class DailyWorkoutViewModel(
         }
     }
 
-    fun importData(inputStream: InputStream) {
+    fun importData(contentResolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
             _isBackupProcessing.value = true
-            val result = dataBackupManager.importData(inputStream)
+            val result = runCatching {
+                contentResolver.openInputStream(uri)?.use { inputStream ->
+                    dataBackupManager.importData(inputStream).getOrThrow()
+                } ?: throw IOException("指定されたファイルを開けませんでした")
+            }
             _isBackupProcessing.value = false
             result.onSuccess { summary ->
                 _backupEvent.value = "インポート完了: ${summary.importedSessionsCount}件の記録（新規種目 ${summary.newExercisesCount}件）"

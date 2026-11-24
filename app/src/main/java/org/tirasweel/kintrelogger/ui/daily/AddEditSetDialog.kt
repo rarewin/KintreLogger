@@ -43,6 +43,7 @@ fun AddEditSetDialog(
     defaultWeightKg: Double = 0.0,
     defaultReps: Int = 10,
     defaultSetCount: Int = 3,
+    previousRecordSummary: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (weightKg: Double, reps: Int, setCount: Int, memo: String) -> Unit
 ) {
@@ -107,6 +108,22 @@ fun AddEditSetDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (previousRecordSummary != null && !isEditing) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "前回の実績: $previousRecordSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
                 // 1. Weight Input
                 Column {
                     OutlinedTextField(

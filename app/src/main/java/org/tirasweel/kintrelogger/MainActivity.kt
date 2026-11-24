@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         DailyWorkoutViewModel.provideFactory(
             workoutRepository = app.workoutRepository,
             exerciseRepository = app.exerciseRepository,
+            templateRepository = app.templateRepository,
             dataBackupManager = app.dataBackupManager
         )
     }

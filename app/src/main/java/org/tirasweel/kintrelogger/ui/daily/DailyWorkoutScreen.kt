@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -99,6 +100,8 @@ fun DailyWorkoutScreen(
     val selectedDate by viewModel.selectedDate.collectAsState()
     val sessionWithDetails by viewModel.currentSessionWithDetails.collectAsState()
     val allExercises by viewModel.allExercises.collectAsState()
+    val allTemplates by viewModel.allTemplates.collectAsState()
+    val previousRecords by viewModel.previousRecords.collectAsState()
     val backupEvent by viewModel.backupEvent.collectAsState()
     val isBackupProcessing by viewModel.isBackupProcessing.collectAsState()
 
@@ -107,6 +110,8 @@ fun DailyWorkoutScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showSelectExerciseDialog by remember { mutableStateOf(false) }
+    var showSelectTemplateDialog by remember { mutableStateOf(false) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
 
     // Import confirmation dialog state
@@ -143,6 +148,8 @@ fun DailyWorkoutScreen(
     var setDialogTargetSet by remember { mutableStateOf<WorkoutSetEntity?>(null) }
     var defaultWeightForNewSet by remember { mutableStateOf(0.0) }
     var defaultRepsForNewSet by remember { mutableStateOf(10) }
+    var defaultSetCountForNewSet by remember { mutableStateOf(3) }
+    var previousRecordSummaryForDialog by remember { mutableStateOf<String?>(null) }
 
     // Exercise deletion confirmation
     var exerciseToDelete by remember { mutableStateOf<WorkoutExerciseWithDetails?>(null) }
@@ -153,6 +160,7 @@ fun DailyWorkoutScreen(
     var showDaySummary by remember { mutableStateOf(false) }
 
     val isToday = selectedDate == LocalDate.now()
+    val exercises = sessionWithDetails?.sortedExercises ?: emptyList()
 
     Scaffold(
         topBar = {
@@ -185,6 +193,34 @@ fun DailyWorkoutScreen(
                             expanded = showOptionsMenu,
                             onDismissRequest = { showOptionsMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("テンプレートから適用") },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showSelectTemplateDialog = true
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.FitnessCenter,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("本日の種目をテンプレート保存") },
+                                enabled = exercises.isNotEmpty(),
+                                onClick = {
+                                    showOptionsMenu = false
+                                    showSaveTemplateDialog = true
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Bookmark,
+                                        contentDescription = null
+                                    )
+                                }
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("データのエクスポート") },
                                 onClick = {
@@ -240,7 +276,6 @@ fun DailyWorkoutScreen(
                 .padding(innerPadding)
         ) {
             // Compact Date Navigation Header
-            val exercises = sessionWithDetails?.sortedExercises ?: emptyList()
             val totalVolume = sessionWithDetails?.totalVolume ?: 0.0
             val totalSets = sessionWithDetails?.totalSetsCount ?: 0
 
@@ -426,13 +461,29 @@ fun DailyWorkoutScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Button(
-                            onClick = { showSelectExerciseDialog = true },
-                            shape = RoundedCornerShape(12.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("種目を追加して記録を開始")
+                            FilledTonalButton(
+                                onClick = { showSelectTemplateDialog = true },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FitnessCenter,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("テンプレートから適用")
+                            }
+                            Button(
+                                onClick = { showSelectExerciseDialog = true },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Add, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("種目を追加")
+                            }
                         }
                     }
                 }
@@ -448,26 +499,34 @@ fun DailyWorkoutScreen(
                         items = exercises,
                         key = { it.workoutExercise.id }
                     ) { exerciseWithDetails ->
+                        val previousRecord = previousRecords[exerciseWithDetails.exercise.id]
                         DailyExerciseCard(
                             item = exerciseWithDetails,
+                            previousRecordSummary = previousRecord?.summaryText,
                             onAddSetClick = {
                                 val lastSet = exerciseWithDetails.sortedSets.lastOrNull()
                                 if (lastSet != null) {
                                     defaultWeightForNewSet = lastSet.weightKg
                                     defaultRepsForNewSet = lastSet.reps
-                                    setDialogTargetExercise = exerciseWithDetails
-                                    setDialogTargetSet = null
+                                    defaultSetCountForNewSet = 1
+                                    previousRecordSummaryForDialog = null
+                                } else if (previousRecord != null) {
+                                    defaultWeightForNewSet = previousRecord.weightKg
+                                    defaultRepsForNewSet = previousRecord.reps
+                                    defaultSetCountForNewSet = previousRecord.setCount
+                                    previousRecordSummaryForDialog = previousRecord.summaryText
                                 } else {
-                                    scope.launch {
-                                        val previousRecord = viewModel.getLastRecordedSetForExercise(exerciseWithDetails.exercise.id)
-                                        defaultWeightForNewSet = previousRecord?.weightKg ?: 0.0
-                                        defaultRepsForNewSet = previousRecord?.reps ?: 10
-                                        setDialogTargetExercise = exerciseWithDetails
-                                        setDialogTargetSet = null
-                                    }
+                                    defaultWeightForNewSet = 0.0
+                                    defaultRepsForNewSet = 10
+                                    defaultSetCountForNewSet = 3
+                                    previousRecordSummaryForDialog = null
                                 }
+                                setDialogTargetExercise = exerciseWithDetails
+                                setDialogTargetSet = null
                             },
                             onEditSetClick = { set ->
+                                defaultSetCountForNewSet = 1
+                                previousRecordSummaryForDialog = null
                                 setDialogTargetExercise = exerciseWithDetails
                                 setDialogTargetSet = set
                             },
@@ -508,6 +567,31 @@ fun DailyWorkoutScreen(
         )
     }
 
+    if (showSelectTemplateDialog) {
+        SelectTemplateDialog(
+            templates = allTemplates,
+            onSelectTemplate = { templateId ->
+                viewModel.applyTemplate(templateId)
+                showSelectTemplateDialog = false
+            },
+            onDeleteTemplate = { templateId ->
+                viewModel.deleteTemplate(templateId)
+            },
+            onDismiss = { showSelectTemplateDialog = false }
+        )
+    }
+
+    if (showSaveTemplateDialog) {
+        SaveTemplateDialog(
+            exerciseCount = exercises.size,
+            onDismiss = { showSaveTemplateDialog = false },
+            onSave = { name ->
+                viewModel.saveCurrentAsTemplate(name)
+                showSaveTemplateDialog = false
+            }
+        )
+    }
+
     if (setDialogTargetExercise != null) {
         val exercise = setDialogTargetExercise!!
         AddEditSetDialog(
@@ -516,6 +600,8 @@ fun DailyWorkoutScreen(
             nextSetNumber = (exercise.sets.maxOfOrNull { it.setNumber } ?: 0) + 1,
             defaultWeightKg = defaultWeightForNewSet,
             defaultReps = defaultRepsForNewSet,
+            defaultSetCount = defaultSetCountForNewSet,
+            previousRecordSummary = previousRecordSummaryForDialog,
             onDismiss = {
                 setDialogTargetExercise = null
                 setDialogTargetSet = null
@@ -648,6 +734,7 @@ fun List<WorkoutSetEntity>.groupConsecutiveSets(): List<GroupedWorkoutSet> {
 @Composable
 fun DailyExerciseCard(
     item: WorkoutExerciseWithDetails,
+    previousRecordSummary: String? = null,
     onAddSetClick: () -> Unit,
     onEditSetClick: (WorkoutSetEntity) -> Unit,
     onDeleteSetClick: (Long) -> Unit,
@@ -699,12 +786,22 @@ fun DailyExerciseCard(
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
             )
 
-            // Subtitle: Sets count and total volume
+            // Subtitle: Sets count and total volume, or previous record
             if (item.sets.isNotEmpty()) {
                 Text(
                     text = "${item.sets.size}セット · ${item.totalVolume.toInt()}kg",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            } else if (previousRecordSummary != null) {
+                Text(
+                    text = "前回: $previousRecordSummary",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
             } else {

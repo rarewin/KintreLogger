@@ -78,4 +78,19 @@ interface WorkoutDao {
         LIMIT 1
     """)
     suspend fun getLastRecordedSetForExercise(exerciseId: Long): WorkoutSetEntity?
+
+    // Find sets from the most recent workout session prior to a given date
+    @Query("""
+        SELECT ws.* FROM workout_sets ws
+        INNER JOIN workout_exercises we ON ws.workout_exercise_id = we.id
+        INNER JOIN workout_sessions s ON we.session_id = s.id
+        WHERE we.exercise_id = :exerciseId AND s.date = (
+            SELECT MAX(s2.date) FROM workout_sessions s2
+            INNER JOIN workout_exercises we2 ON we2.session_id = s2.id
+            INNER JOIN workout_sets ws2 ON ws2.workout_exercise_id = we2.id
+            WHERE we2.exercise_id = :exerciseId AND s2.date < :beforeDate
+        )
+        ORDER BY ws.set_number ASC
+    """)
+    suspend fun getPreviousSetsForExercise(exerciseId: Long, beforeDate: String): List<WorkoutSetEntity>
 }

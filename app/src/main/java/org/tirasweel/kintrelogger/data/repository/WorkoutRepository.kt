@@ -84,4 +84,7 @@ class WorkoutRepository(private val workoutDao: WorkoutDao) {
 
     suspend fun getLastRecordedSetForExercise(exerciseId: Long): WorkoutSetEntity? =
         workoutDao.getLastRecordedSetForExercise(exerciseId)
+
+    suspend fun getPreviousSetsForExercise(exerciseId: Long, beforeDate: String): List<WorkoutSetEntity> =
+        workoutDao.getPreviousSetsForExercise(exerciseId, beforeDate)
 }

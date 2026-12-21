@@ -1,0 +1,171 @@
+name: Android App Distribution
+
+on:
+  push:
+    branches: ["master"]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android-distribute.yml"
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Release notes shown in Firebase App Distribution"
+        required: false
+        default: ""
+      version_name:
+        description: "Optional versionName override (defaults to 1.0.<run_number>)"
+        required: false
+        default: ""
+      groups:
+        description: "Optional tester groups (comma-separated; defaults to FIREBASE_TESTER_GROUPS or testers)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: android-distribute
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check required secrets
+        id: secrets_check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          missing=()
+          for var in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD FIREBASE_APP_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!var}" ]; then
+              missing+=("$var")
+            fi
+          done
+          if [ ${#missing[@]} -ne 0 ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "Missing required secrets: ${missing[*]}" >&2
+              exit 1
+            fi
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Firebase App Distribution skipped"
+              echo "Required secrets are not configured yet: \`${missing[*]}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.secrets_check.outputs.ready == 'true'
+
+      - name: Resolve release metadata
+        id: meta
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_GROUPS: ${{ github.event.inputs.groups }}
+          VAR_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS }}
+        run: |
+          if [ -n "$INPUT_RELEASE_NOTES" ]; then
+            notes="$INPUT_RELEASE_NOTES"
+          else
+            commit_subject="$(git log -1 --pretty=%s)"
+            commit_sha="$(git rev-parse --short HEAD)"
+            notes="${commit_subject} (${commit_sha})"
+          fi
+          groups="${INPUT_GROUPS:-${VAR_GROUPS:-testers}}"
+          version_name="${INPUT_VERSION_NAME:-1.0.${GITHUB_RUN_NUMBER}}"
+          {
+            echo "release_notes<<GHA_NOTES_EOF"
+            printf '%s\n' "$notes"
+            echo "GHA_NOTES_EOF"
+            echo "groups=$groups"
+            echo "version_name=$version_name"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Gradle
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Node.js
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Decode google-services.json if provided
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+
+      - name: Decode release keystore
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > release.jks
+
+      - name: Grant execute permission for gradlew
+        if: steps.secrets_check.outputs.ready == 'true'
+        run: chmod +x gradlew
+
+      - name: Build release APK
+        if: steps.secrets_check.outputs.ready == 'true'
+        run: ./gradlew assembleRelease
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+
+      - name: Authenticate to Google Cloud
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Upload APK to Firebase App Distribution
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
+          TESTER_GROUPS: ${{ steps.meta.outputs.groups }}
+        run: |
+          npx --yes firebase-tools appdistribution:distribute \
+            app/build/outputs/apk/release/app-release.apk \
+            --app "$FIREBASE_APP_ID" \
+            --groups "$TESTER_GROUPS" \
+            --release-notes "$RELEASE_NOTES"
+
+      - name: Clean up temporary credentials
+        if: always()
+        run: rm -f release.jks app/google-services.json
